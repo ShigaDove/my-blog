@@ -11,7 +11,7 @@ const posts = (await getCollection('posts', ({ data }) => !data.draft))
   <p>共 {posts.length} 篇文章</p>
 
   {posts.map((post) => (
-    <article>
+    <article class="post-card">
       <h2>{post.data.title}</h2>
       <time datetime={post.data.date.toISOString()}>
         {post.data.date.toLocaleDateString('zh-CN')}

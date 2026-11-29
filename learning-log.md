@@ -576,7 +576,7 @@ HTML 实体必须以 `;` 结尾。`&lt;!DOCTYPE html&gt;` 写成 `&lt!DOCTYPE ht
 
 ---
 
-## 阶段 5 · Astro — ⬜ 进行中（2026-11-27）
+## 阶段 5 · Astro — ✅ 完成（2026-11-27）
 
 ### 5.1 Astro 是什么
 
@@ -689,7 +689,50 @@ const posts = defineCollection({
           →  dist/posts/<id>/index.html × 3
 ```
 
-### 5.10 本阶段还没搞懂的
+### 5.10 部署：base、BASE_URL 和 GitHub Actions
+
+**站点地址：`https://shigadove.github.io/my-blog/`**
+
+这是个"项目站"，住在域名的**子路径** `/my-blog/` 下，所以需要告诉 Astro 两件事：
+
+```js
+// astro.config.mjs
+export default defineConfig({
+  site: 'https://shigadove.github.io',
+  base: '/my-blog',
+});
+```
+
+- `site` = 完整域名
+- `base` = 子路径前缀
+
+代码里拼链接要用 `import.meta.env.BASE_URL`（构建时注入的变量，类似 C 的 `-D` 宏）：
+
+```js
+const base = import.meta.env.BASE_URL.replace(/\/?$/, '/');
+<a href={`${base}about`}>关于</a>
+<img src={`${base}images/avatar.jpeg`}>
+```
+
+**坑 1**：`BASE_URL` 返回 `/my-blog`（**末尾没有斜杠**），直接拼会变成 `/my-blogabout`。必须补斜杠。
+**坑 2**：`base` 在 **dev 模式也生效**，本地地址变成 `http://localhost:4321/my-blog/`，直接开 `localhost:4321/` 会 404。
+
+**好处**：以后换成自己的域名时，`base` 改成 `/`，代码一行都不用改。
+
+### 5.11 自动部署（GitHub Actions）
+
+`.github/workflows/deploy.yml`：push 到 main 就自动跑
+
+```
+Checkout → Setup Node 22 → npm ci → npm run build → 上传 dist → 发布
+```
+
+- 部署前要把仓库的 **Settings → Pages → Source** 改成 `GitHub Actions`（原来是 `Deploy from a branch`）
+- **只有 `dist/` 会被发布**，所以根目录那些手写 HTML 不会再上线
+- 手写 HTML 时代不需要这层，因为"源码就是成品"；现在多了"编译"环节
+
+### 5.12 本阶段还没搞懂的
+
 
 - （待补）
 

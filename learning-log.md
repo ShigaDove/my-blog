@@ -736,6 +736,298 @@ Checkout → Setup Node 22 → npm ci → npm run build → 上传 dist → 发�
 
 - （待补）
 
+## 阶段 6 · 样式与设计 — ✅ 完成（2026-11-29）
+
+**产出**：13 个设计令牌、深色模式（自动 + 手动 + 记忆）、卡片与正文分离、文章排版、导航高亮、手机端适配
+
+### 6.1 CSS 变量（设计令牌）
+
+```css
+:root {
+  --color-bg: #f7f7f5;
+  --space-4: 16px;
+  --radius: 10px;
+  --text-2xl: 2rem;
+}
+body { background-color: var(--color-bg); }
+```
+
+- 类比 `#define`，但**运行时**可被覆盖
+- 命名分组：`--color-*` / `--space-*` / `--text-*` / `--radius-*`
+- **规矩：按"用途"挑变量，不按"数值"挑。** 间距用 `--space-2`，不要因为值都是 8px 就用 `--radius-sm`
+
+**价值**：改配色只动一处；深色模式只需覆盖一组值。
+
+### 6.2 深色模式
+
+```css
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --color-bg: #14171a;
+  /* 13 个颜色令牌全部换一遍 */
+}
+```
+
+四个要点：
+
+| 要点 | 说明 |
+|---|---|
+| `data-theme` 挂在 `<html>` 上 | 状态放 DOM，样式用属性选择器响应 |
+| 防闪烁 | `<script is:inline>` 放在 `<head>` 里、`<body>` 之前执行 |
+| 优先级 | 用户手动选的（localStorage）> 系统偏好（`prefers-color-scheme`） |
+| `color-scheme` | 让**滚动条、表单控件、光标**也跟着变深色 |
+
+**漏一个令牌就白一块**：卡片、边框、代码块、表格、引用块都要有对应的深色值。
+
+**代码高亮不跟主题**：Shiki 在构建时把颜色写死进内联样式，所以固定用 `github-dark` 主题，两种主题下代码块都是深底。
+
+### 6.3 语义标签不该背视觉的锅
+
+```astro
+<article class="post-card">…</article>   <!-- 首页：卡片 -->
+<article class="post">…</article>        <!-- 文章页：无卡片 -->
+```
+
+问题：`article { 白底/边框/圆角/悬停阴影 }` 写死在标签上，导致**整篇长文被包在卡片里**，鼠标移上去整页冒阴影。
+
+**标签管语义，class 管长相。**
+
+### 6.4 一个页面只能有一个 h1
+
+之前每页有两个 `<h1>`（站名 + 文章标题）。修法：站名改成 `<p class="site-title">`，配同样的字号字重 —— **视觉不变，语义正确**。
+
+### 6.5 段落间距的写法：`* + *`
+
+```css
+.post > * { margin-top: 0; margin-bottom: 0; }
+.post > * + * { margin-top: var(--space-4); }
+```
+
+`* + *` = "前面还有兄弟的元素"。第一个元素不加，后面每个元素上方统一留白。
+
+- 好处：段落、列表、代码块、表格间距自动一致
+- 不用给每个标签单独写 margin
+- 业界外号 "lobotomized owl"（呆头猫头鹰 `o + o`）
+
+### 6.6 踩过的坑
+
+**① `padding: var(--radius) 1var(--radius-sm)`**
+
+多了个 `1` → 整条声明被丢弃 → 引用块内边距消失。**CSS 静默失败第二次。**
+
+**② 变量按值挑、不按语义挑**
+
+`margin: 0 0 var(--radius-sm)`（值恰好是 8px）。看起来对，但以后改圆角会让间距跟着变。
+
+**③ 引用不存在的变量**
+
+`var(--text-2xl)` 而 `:root` 里漏了定义 → 整条 `font-size` 失效 → 标题退回 16px。
+
+**这是"静默失败"的第三种形态**：
+
+| 形态 | 例子 |
+|---|---|
+| 选择器写错 | `*::bedore` |
+| 值写错 | `1var(...)` |
+| 引用不存在的变量 | `var(--text-2xl)` 未定义 |
+
+**查法**：`F12` → 元素 → 样式面板看规则在不在；或在 Console 里
+
+```js
+getComputedStyle(document.querySelector('.site-title')).fontSize
+```
+
+看**计算后的值**，不能只看源码。
+
+### 6.7 "改了没生效"的三步排查
+
+```powershell
+# 1. 新文本到底在不在磁盘上
+Get-ChildItem -Recurse -File -Include *.astro,*.md,*.css |
+  Where-Object { $_.FullName -notmatch 'node_modules|\\dist\\' } |
+  ForEach-Object { if ([IO.File]::ReadAllText($_.FullName).Contains('关键词')) { $_.FullName } }
+
+# 2. 有没有多个同名文件
+Get-ChildItem -Recurse -Filter 'Layout.astro' -File
+
+# 3. 最后修改时间
+(Get-Item src\layouts\Layout.astro).LastWriteTime
+```
+
+三步之内就能分清是"没保存"、"改错文件"还是"浏览器缓存"。
+
+---
+
+## 阶段 7 · SEO / RSS / sitemap — ✅ 完成（2026-11-29）
+
+**产出**：每个页面的 SEO meta、`/rss.xml`、`/sitemap.xml`、`/robots.txt`
+
+### 7.1 meta 标签分工
+
+| 标签 | 谁在看 | 作用 |
+|---|---|---|
+| `description` | 搜索引擎 | 搜索结果标题下那段灰字 |
+| `canonical` | 搜索引擎 | 声明"正版地址"，防重复内容 |
+| `og:title` / `og:description` / `og:url` | 社交平台 | 分享链接时卡片里的内容 |
+| `og:site_name` | 社交平台 | 卡片上的站名 |
+| `twitter:card` | X/Twitter | 卡片样式（`summary` = 小图） |
+
+**关键**：`description` 不是手写的，是从 frontmatter 的 `summary` 自动传入
+
+```astro
+<Layout title={post.data.title} description={post.data.summary}>
+```
+
+### 7.2 RSS：手写端点
+
+```
+src\pages\rss.xml.ts  →  /rss.xml
+```
+
+- **文件名就是 URL**（端点和页面同一套文件路由）
+- `export async function GET(context)`，返回 `new Response(xml, { headers })`
+- `Content-Type` 必须是 `application/xml`
+- **XML 转义**（比 HTML 更严格，标题里有 `&` 或引号就会坏掉）
+- `pubDate` 用 `date.toUTCString()` → RFC 822 格式
+
+RSS 是订阅协议：读者用阅读器订阅，发新文章自动收到，不靠算法推荐。
+
+### 7.3 sitemap.xml
+
+所有页面地址的清单，交给搜索引擎爬虫。和 RSS 的区别：
+
+| | 给谁 | 内容 |
+|---|---|---|
+| `rss.xml` | 人（订阅者） | 最新文章 + 摘要 + 时间 |
+| `sitemap.xml` | 爬虫 | 全部页面地址 |
+
+### 7.4 robots.txt
+
+放在 `public\`（原样复制到站点根）：
+
+```
+User-agent: *
+Allow: /
+
+Sitemap: https://shigadove.github.io/my-blog/sitemap.xml
+```
+
+### 7.5 还差的
+
+- `og:image` 封面图（1200×630），分享时才带缩略图
+- 提交 sitemap 到 Google Search Console（需要账号，可选）
+
+---
+
+# 全程总结（阶段 0 → 7）
+
+## 时间线
+
+| 日期 | 做完的事 |
+|---|---|
+| 11-25 | 环境、心智模型、第一个 HTML |
+| 11-26 | CSS、Git、上线、Markdown、三篇文章 |
+| 11-27 | 迁移到 Astro、内容集合、自动部署 |
+| 11-29 | 设计令牌、深色模式、排版、SEO、RSS |
+
+**5 天**，从"没写过一行网页"到"有域名、有订阅源、有自动部署的博客"。
+
+## 最终架构
+
+```
+content/posts/*.md          ← 唯一要维护的东西（写文章）
+        │
+        ├─ src/layouts/Layout.astro    全站外壳（头/导航/脚/meta）
+        ├─ src/pages/index.astro       首页列表
+        ├─ src/pages/about.astro       关于页
+        ├─ src/pages/posts/[id].astro  文章页模板（一个文件生成 N 页）
+        ├─ src/pages/rss.xml.ts        订阅源
+        ├─ src/pages/sitemap.xml.ts    站点地图
+        ├─ src/styles/global.css       设计令牌 + 全部样式
+        └─ src/content.config.ts       文章字段的 schema
+        │
+        ↓  npm run build
+    dist/*.html  →  .github/workflows/deploy.yml  →  GitHub Pages
+```
+
+## 真正学到的东西（按重要性排）
+
+**1. 一张图看懂整条链路**
+浏览器 → DNS → TCP/TLS → HTTP → 服务器 → HTML → DOM → 渲染。
+后面所有的"为什么"都能挂到这条链上。
+
+**2. 构建 = 编译**
+`.md → dist/*.html` 就是 `.c → .exe`。SSG 是"编译期把所有页面算好"。
+`dev` 和 `build` 是两回事：dev 每次请求都重算，build 才算"编译"。
+
+**3. 源文件 ≠ 运行时结构**
+HTML 文件 ≠ DOM；`data-theme` 属性 ≠ CSS；内容是数据，页面是渲染结果。
+
+**4. 一处数据，多处展示**
+阶段 4 手动同步 4 处 → 阶段 5 之后只有 `frontmatter` 一处。
+**所有重复劳动都是"数据放错位置"的信号。**
+
+**5. CSS 出错不报错**
+三种静默失败：选择器写错、值写错、引用不存在的变量。
+**唯一可靠的验证方式是看计算后的值**（F12 或 `getComputedStyle`）。
+
+**6. 层次分离**
+- HTML 管结构，CSS 管长相，JS 管行为
+- `.post-card` vs `.post`：标签管语义，class 管视觉
+- 内容（md）/ 模板（astro）/ 样式（css）三份文件，各管一件事
+
+**7. 排查要分层，不要瞎试**
+"改了没生效" → 先确认磁盘、再确认本地/线上、再看优先级、最后强刷。
+
+**8. 工具会替你做事，但你得知道它做了什么**
+先手写 3 个 HTML，再用 Astro 生成 —— 所以现在知道 `&lt;` 是谁转的、`og:` 是谁加的。
+
+**9. 判断文件重要性的标准：能不能重建**
+`node_modules` `dist` `.astro` 能重建 → 不重要；`src` `content` `public` 不能 → 才是资产。
+
+**10. 报错信息会告诉你答案**
+`not a git repository` → 目录错了；`找不到路径 posts\bad` → 少了个下划线；`EBUSY` → 文件被占用。
+
+## 成本
+
+| 项目 | 花费 |
+|---|---|
+| 时间 | 5 天，每天 2–5 小时 |
+| 金钱 | **0 元** |
+| 服务器 | 无（静态托管免费） |
+| 域名 | 暂无（用 `shigadove.github.io/my-blog/`） |
+
+## 和 ilestine 那个站比
+
+| 差距 | 状态 |
+|---|---|
+| 结构（首页/文章/关于/友链） | ✅ 已有，缺"友链"页 |
+| 居中一栏 + 卡片 + 圆角 + 留白 | ✅ 已有 |
+| 深色模式 | ✅ 已有（对方没有） |
+| 移动端适配 | ✅ 已有 |
+| 订阅源 RSS | ✅ 已有 |
+| 自定义域名 | ❌ 差这一步 |
+| 站内搜索 / 评论 / 访问统计 | ❌ 阶段 8 可做 |
+| 页面切换动画 | ❌ 需要写 JS |
+
+**结论：内容结构、视觉、可访问性已经追平甚至超过；差的是"域名"和"互动功能"。**
+
+## 还没做的清单（想继续时的待办）
+
+- [ ] 自定义域名（去掉 `/my-blog` 前缀）
+- [ ] `og:image` 封面图
+- [ ] 站内搜索（Pagefind）
+- [ ] 评论（Giscus，基于 GitHub Discussions）
+- [ ] 访问统计（Cloudflare Analytics / Umami）
+- [ ] 标签页 + 归档页
+- [ ] 友链页
+- [ ] 图片优化（`astro:assets`）
+
+## 一句话
+
+> **你现在不是"会用 Astro 的人"，而是"知道一个网站从源码到上线经过哪些环节的人"。**
+> 工具会过时（Astro 7 三年后可能没人用），但这条链路十年不变。
+
 ---
 
 <!-- 新阶段模板，复制这一小段往下加

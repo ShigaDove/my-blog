@@ -13,8 +13,7 @@ export async function GET(context: APIContext) {
   const site = (context.site ?? new URL('https://shigadove.github.io')).href.replace(/\/?$/, '/');
   const home = new URL(base, site).href;
 
-  const posts = (await getCollection('posts', ({ data }) => !data.draft)).sort(
-    (a, b) => b.data.date.valueOf() - a.data.date.valueOf()
+  const posts = (await getCollection('posts', ({ data }) => !data.draft)).sort((a, b) => a.data.date.valueOf() - b.data.date.valueOf() || a.id.localeCompare(b.id)
   );
 
   const items = posts
